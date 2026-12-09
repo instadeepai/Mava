@@ -199,11 +199,13 @@ def get_learner_fn(
                     )
                     actor_loss = -jnp.minimum(actor_loss1, actor_loss2) * proximal_weight
                     actor_loss = actor_loss.mean()
+                    # Fraction of samples where the current/proximal ratio is clipped.
+                    clip_frac = jnp.mean(jnp.abs(ratio - 1.0) > config.system.clip_eps)
                     # The seed will be used in the TanhTransformedDistribution:
                     entropy = actor_policy.entropy(seed=key).mean()
 
                     total_actor_loss = actor_loss - config.system.ent_coef * entropy
-                    return total_actor_loss, (actor_loss, entropy)
+                    return total_actor_loss, (actor_loss, entropy, clip_frac)
 
                 def _critic_loss_fn(
                     critic_params: FrozenDict,
@@ -278,7 +280,7 @@ def get_learner_fn(
                 new_opt_state = OptStates(actor_new_opt_state, critic_new_opt_state)
                 new_ewma_params = EWMAParams(w_new)
 
-                actor_loss, (_, entropy) = actor_loss_info
+                actor_loss, (_, entropy, clip_frac) = actor_loss_info
                 value_loss, unscaled_value_loss = value_loss_info
 
                 total_loss = actor_loss + value_loss
@@ -287,6 +289,7 @@ def get_learner_fn(
                     "value_loss": unscaled_value_loss,
                     "actor_loss": actor_loss,
                     "entropy": entropy,
+                    "clip_frac": clip_frac,
                 }
                 return (new_params, new_opt_state, entropy_key, new_ewma_params), loss_info
 
@@ -448,7 +451,7 @@ def learner_setup(
 
     # Initialise EWMA params as scalar arrays so they can be broadcast and replicated.
     # w starts at 0 so the first EWMA update sets the proximal policy to the current policy.
-    ewma_params = EWMAParams(w=jnp.array(0.0, dtype=jnp.float32))
+    ewma_params = EWMAParams(w=jnp.array(1.0, dtype=jnp.float32))
 
     replicate_learner = (params, opt_states, step_keys, dones, ewma_params)
 
@@ -471,7 +474,7 @@ def learner_setup(
 
 def run_experiment(_config: DictConfig) -> float:
     """Runs experiment."""
-    _config.logger.system_name = "ff_ippo"
+    _config.logger.system_name = "ff_ippo_ewma"
     config = copy.deepcopy(_config)
 
     n_devices = len(jax.devices())
