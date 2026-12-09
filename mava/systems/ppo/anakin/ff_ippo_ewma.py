@@ -25,13 +25,24 @@ import optax
 from colorama import Fore, Style
 from flax.core.frozen_dict import FrozenDict
 from jax import tree
+from jumanji.types import TimeStep
 from omegaconf import DictConfig, OmegaConf
+from typing_extensions import NamedTuple
 
 from mava.evaluator import get_eval_fn, make_ff_eval_act_fn
 from mava.networks import FeedForwardActor as Actor
 from mava.networks import FeedForwardValueNet as Critic
-from mava.systems.ppo.types import LearnerState, OptStates, Params, PPOTransition
-from mava.types import ActorApply, CriticApply, ExperimentOutput, LearnerFn, MarlEnv, Metrics
+from mava.systems.ppo.types import OptStates, PPOTransition
+from mava.types import (
+    ActorApply,
+    CriticApply,
+    Done,
+    ExperimentOutput,
+    LearnerFn,
+    MarlEnv,
+    Metrics,
+    State,
+)
 from mava.utils import make_env as environments
 from mava.utils.checkpointing import Checkpointer
 from mava.utils.config import check_total_timesteps
@@ -46,6 +57,32 @@ from mava.utils.multistep import calculate_gae
 from mava.utils.network_utils import get_action_head
 from mava.utils.training import make_learning_rate
 from mava.wrappers.episode_metrics import get_final_step_metrics
+
+
+class Params(NamedTuple):
+    """Parameters of an actor-critic with proximal policy network."""
+
+    actor_params: FrozenDict
+    proximal_params: FrozenDict
+    critic_params: FrozenDict
+
+
+class EWMAParams(NamedTuple):
+    """EWMA params for updating the proximal policy"""
+
+    w: float
+    beta_prox: float
+
+
+class LearnerState(NamedTuple):
+    """State of the learner."""
+
+    params: Params
+    opt_states: OptStates
+    key: chex.PRNGKey
+    env_state: State
+    timestep: TimeStep
+    dones: Done
 
 
 def get_learner_fn(
@@ -431,13 +468,13 @@ def run_experiment(_config: DictConfig) -> float:
 
     # Calculate total timesteps.
     config = check_total_timesteps(config)
-    assert (
-        config.system.num_updates > config.arch.num_evaluation
-    ), "Number of updates per evaluation must be less than total number of updates."
+    assert config.system.num_updates > config.arch.num_evaluation, (
+        "Number of updates per evaluation must be less than total number of updates."
+    )
 
-    assert (
-        config.arch.num_envs % config.system.num_minibatches == 0
-    ), "Number of envs must be divisibile by number of minibatches."
+    assert config.arch.num_envs % config.system.num_minibatches == 0, (
+        "Number of envs must be divisibile by number of minibatches."
+    )
 
     # Calculate number of updates per evaluation.
     config.system.num_updates_per_eval = config.system.num_updates // config.arch.num_evaluation
