@@ -24,3 +24,9 @@ max_grad_norm: 0.5 # Maximum norm of the gradients for a weight update.
 decay_learning_rates: False # Whether learning rates should be linearly decayed during training.
 
 beta_prox: 0.88
+
+original_batch_size: 16
+new_batch_size: ~ # Needs to be set when running.
+# Just optax defaults
+adam_beta_1: 0.9
+adam_beta_2: 0.999

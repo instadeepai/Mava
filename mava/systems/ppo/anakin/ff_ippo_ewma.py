@@ -46,6 +46,7 @@ from mava.types import (
 from mava.utils import make_env as environments
 from mava.utils.checkpointing import Checkpointer
 from mava.utils.config import check_total_timesteps
+from mava.utils.ewma.rescale_parameters import rescale_parameters_with_batch_size_change
 from mava.utils.ewma.weights_ewma import proximal_policy_ewma_update
 from mava.utils.jax_utils import (
     add_batch_dim,
@@ -372,6 +373,23 @@ def learner_setup(
     # PRNG keys.
     key, actor_net_key, critic_net_key = keys
 
+    # Update params for ewma
+    new_actor_lr, new_adam_beta_1, new_adam_beta_2, new_beta_prox = (
+        rescale_parameters_with_batch_size_change(
+            config.system.original_batch_size,
+            config.system.new_batch_size,
+            config.system.actor_lr,
+            config.system.adam_beta_1,
+            config.system.adam_beta_2,
+            config.system.beta_prox,
+        )
+    )
+
+    config.system.actor_lr = new_actor_lr
+    config.system.adam_beta_1 = new_adam_beta_1
+    config.system.adam_beta_2 = new_adam_beta_2
+    config.system.beta_prox = new_beta_prox
+
     # Define network and optimiser.
     actor_torso = hydra.utils.instantiate(config.network.actor_network.pre_torso)
     action_head, _ = get_action_head(env.action_spec)
@@ -386,7 +404,12 @@ def learner_setup(
 
     actor_optim = optax.chain(
         optax.clip_by_global_norm(config.system.max_grad_norm),
-        optax.adam(actor_lr, eps=1e-5),
+        optax.adam(
+            learning_rate=actor_lr,
+            b1=config.system.adam_beta_1,
+            b2=config.system.adam_beta_2,
+            eps=1e-5,
+        ),
     )
     critic_optim = optax.chain(
         optax.clip_by_global_norm(config.system.max_grad_norm),
@@ -476,6 +499,8 @@ def run_experiment(_config: DictConfig) -> float:
     """Runs experiment."""
     _config.logger.system_name = "ff_ippo_ewma"
     config = copy.deepcopy(_config)
+
+    config.system.new_batch_size = config.arch.num_envs
 
     n_devices = len(jax.devices())
 
