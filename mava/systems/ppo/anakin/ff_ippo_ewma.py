@@ -249,13 +249,8 @@ def get_learner_fn(
                     # Rerun network
                     value = critic_apply_fn(critic_params, traj_batch.obs)
 
-                    # Clipped MSE loss
-                    value_pred_clipped = traj_batch.value + (value - traj_batch.value).clip(
-                        -config.system.clip_eps, config.system.clip_eps
-                    )
                     value_losses = jnp.square(value - targets)
-                    value_losses_clipped = jnp.square(value_pred_clipped - targets)
-                    value_loss = 0.5 * jnp.maximum(value_losses, value_losses_clipped).mean()
+                    value_loss = 0.5 * value_losses.mean()
 
                     total_value_loss = config.system.vf_coef * value_loss
                     return total_value_loss, value_loss
