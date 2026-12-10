@@ -46,7 +46,10 @@ from mava.types import (
 from mava.utils import make_env as environments
 from mava.utils.checkpointing import Checkpointer
 from mava.utils.config import check_total_timesteps
-from mava.utils.ewma.rescale_parameters import rescale_parameters_with_batch_size_change
+from mava.utils.ewma.rescale_parameters import (
+    rescale_adam_lr,
+    rescale_parameters_with_batch_size_change,
+)
 from mava.utils.ewma.weights_ewma import proximal_policy_ewma_update
 from mava.utils.jax_utils import (
     add_batch_dim,
@@ -374,7 +377,7 @@ def learner_setup(
     key, actor_net_key, critic_net_key = keys
 
     # Update params for ewma
-    new_actor_lr, new_adam_beta_1, new_adam_beta_2, new_beta_prox = (
+    new_actor_lr, new_adam_beta_1, new_adam_beta_2, new_beta_prox, rescale_factor = (
         rescale_parameters_with_batch_size_change(
             config.system.original_batch_size,
             config.system.new_batch_size,
@@ -385,7 +388,10 @@ def learner_setup(
         )
     )
 
+    new_critic_lr = rescale_adam_lr(config.system.critic_lr, rescale_factor)
+
     config.system.actor_lr = new_actor_lr
+    config.system.critic_lr = new_critic_lr
     config.system.adam_beta_1 = new_adam_beta_1
     config.system.adam_beta_2 = new_adam_beta_2
     config.system.beta_prox = new_beta_prox
@@ -413,7 +419,12 @@ def learner_setup(
     )
     critic_optim = optax.chain(
         optax.clip_by_global_norm(config.system.max_grad_norm),
-        optax.adam(critic_lr, eps=1e-5),
+        optax.adam(
+            learning_rate=critic_lr,
+            b1=config.system.adam_beta_1,
+            b2=config.system.adam_beta_2,
+            eps=1e-5,
+        ),
     )
 
     # Initialise observation with obs of all agents.

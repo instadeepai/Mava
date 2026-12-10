@@ -26,7 +26,7 @@ decay_learning_rates: False # Whether learning rates should be linearly decayed 
 beta_prox: 0.88
 
 original_batch_size: 16
-new_batch_size: ~ # Needs to be set when running.
+new_batch_size: ~ # Gets set automatically from arch.num_envs when running.
 # Just optax defaults
 adam_beta_1: 0.9
 adam_beta_2: 0.999

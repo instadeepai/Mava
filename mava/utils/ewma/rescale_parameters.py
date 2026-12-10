@@ -22,6 +22,12 @@ def rescale_beta_prox(old_beta_prox: float, c: float) -> float:
     return new_beta_prox
 
 
+def rescale_adam_lr(old_lr: float, c: float) -> float:
+    new_lr = old_lr / math.sqrt(c)
+
+    return new_lr
+
+
 def rescale_parameters_with_batch_size_change(
     original_batch_size: int,
     new_batch_size: int,
@@ -29,13 +35,13 @@ def rescale_parameters_with_batch_size_change(
     adam_beta_1: float,
     adam_beta_2: float,
     beta_prox: float,
-) -> Tuple[float, float, float, float]:
+) -> Tuple[float, float, float, float, float]:
     # Batch size is divided by c (c > 1 means a smaller batch).
     c = original_batch_size / new_batch_size
 
-    new_adam_learning_rate = adam_learning_rate / math.sqrt(c)
+    new_adam_learning_rate = rescale_adam_lr(adam_learning_rate, c)
     new_adam_beta_1 = adam_beta_1 ** (1.0 / c)
     new_adam_beta_2 = adam_beta_2 ** (1.0 / c)
     new_beta_prox = rescale_beta_prox(beta_prox, c)
 
-    return (new_adam_learning_rate, new_adam_beta_1, new_adam_beta_2, new_beta_prox)
+    return (new_adam_learning_rate, new_adam_beta_1, new_adam_beta_2, new_beta_prox, c)
