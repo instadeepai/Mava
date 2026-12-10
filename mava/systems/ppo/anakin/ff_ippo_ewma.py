@@ -318,6 +318,8 @@ def get_learner_fn(
                     "actor_loss": actor_loss,
                     "entropy": entropy,
                     "clip_frac": clip_frac,
+                    # EWMA advantage std used for normalisation this iteration.
+                    "adv_std": jnp.sqrt(adv_ewma_params.running_var),
                 }
                 return (
                     new_params,
@@ -669,7 +671,12 @@ def run_experiment(_config: DictConfig) -> float:
         logger.log({"timestep": t}, t, eval_step, LogEvent.MISC)
         if ep_completed:  # only log episode metrics if an episode was completed in the rollout.
             logger.log(episode_metrics, t, eval_step, LogEvent.ACT)
-        logger.log(learner_output.train_metrics, t, eval_step, LogEvent.TRAIN)
+        # Train metrics are averaged over the logging window, which would hide the
+        # iteration-to-iteration oscillation in adv_std, so also log its range.
+        train_metrics = learner_output.train_metrics
+        train_metrics["adv_std_min"] = jnp.min(train_metrics["adv_std"])
+        train_metrics["adv_std_max"] = jnp.max(train_metrics["adv_std"])
+        logger.log(train_metrics, t, eval_step, LogEvent.TRAIN)
 
         # Prepare for evaluation.
         trained_params = unreplicate_batch_dim(learner_state.params.actor_params)
