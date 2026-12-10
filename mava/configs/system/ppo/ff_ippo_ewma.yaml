@@ -32,5 +32,9 @@ batch_rescale_factor: 1 # Will get overwritten as original_batch_size/new_batch_
 adam_beta_1: 0.9
 adam_beta_2: 0.999
 
-# This is the standard for advantage norm.
-adv_beta: 0
+# Total envs whose advantages the advantage-norm EWMA should average over, giving
+# adv_beta = (ref - new_batch_size) / (ref + new_batch_size). Must be >= new_batch_size.
+# If unset, it's original_batch_size. Set it to the largest batch size in an experiment so
+# that scaling up from a smaller reference run is possible too.
+adv_norm_reference_batch_size: ~
+adv_beta: 0 # Will get overwritten. 0 (current batch only) when new_batch_size equals the reference.

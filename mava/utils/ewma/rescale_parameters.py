@@ -48,6 +48,13 @@ def rescale_parameters_with_batch_size_change(
 
 
 def rescale_adv_beta(c: float) -> float:
+    # Multiplies the span (1 + beta) / (1 - beta) of a beta = 0 EWMA by c. The span can't go
+    # below 1 (the current batch alone), so c < 1 would give a negative, invalid beta.
+    if c < 1:
+        raise ValueError(
+            f"Advantage EWMA rescale factor must be >= 1, got {c}. Set "
+            "adv_norm_reference_batch_size to at least the total number of envs."
+        )
     new_adv_beta = (c - 1) / (c + 1)
 
     return new_adv_beta

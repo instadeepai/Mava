@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Learning-rate sweep for FF-IPPO EWMA on SMACv2 5 units with 1 env (c = 64).
+# Learning-rate sweep for FF-IPPO EWMA on SMACv2 5 units with 1 env (c = 1).
 # All learning rates run concurrently on one GPU, each capped at 19% of GPU memory.
+# The advantage-norm EWMA uses a 64-env reference (adv_beta = 63/65), so its effective sample
+# size matches the 64-env sweep and results can later be scaled up to 64 envs.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -23,6 +25,7 @@ for lr in "${LEARNING_RATES[@]}"; do
         arch.num_evaluation=125 \
         system.update_batch_size=1 \
         system.original_batch_size=1 \
+        system.adv_norm_reference_batch_size=64 \
         system.num_updates=78125 \
         system.actor_lr=$lr \
         system.critic_lr=$lr \

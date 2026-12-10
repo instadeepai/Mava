@@ -462,7 +462,14 @@ def learner_setup(
 
     new_critic_lr = rescale_adam_lr(config.system.critic_lr, rescale_factor)
 
-    adv_beta = rescale_adv_beta(rescale_factor)
+    # The advantage EWMA is pinned to a fixed reference batch size rather than to
+    # original_batch_size, so runs at the same batch size get the same adv_beta whether their
+    # other hyperparameters were scaled up or down. Defaults to original_batch_size.
+    if config.system.adv_norm_reference_batch_size is None:
+        config.system.adv_norm_reference_batch_size = config.system.original_batch_size
+    adv_beta = rescale_adv_beta(
+        config.system.adv_norm_reference_batch_size / config.system.new_batch_size
+    )
 
     config.system.actor_lr = new_actor_lr
     config.system.critic_lr = new_critic_lr
