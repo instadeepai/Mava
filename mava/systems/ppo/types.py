@@ -98,3 +98,12 @@ class RNNPPOTransition(NamedTuple):
     log_prob: jax.Array
     obs: jax.Array
     hstates: HiddenStates
+
+
+class AdvEWMAParams(NamedTuple):
+    s0: jax.Array
+    s1: jax.Array
+    s2: jax.Array
+    beta: jax.Array
+    running_mean: jax.Array
+    running_var: jax.Array

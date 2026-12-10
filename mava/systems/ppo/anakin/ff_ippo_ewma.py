@@ -32,7 +32,7 @@ from typing_extensions import NamedTuple
 from mava.evaluator import get_eval_fn, make_ff_eval_act_fn
 from mava.networks import FeedForwardActor as Actor
 from mava.networks import FeedForwardValueNet as Critic
-from mava.systems.ppo.types import OptStates, PPOTransition
+from mava.systems.ppo.types import AdvEWMAParams, OptStates, PPOTransition
 from mava.types import (
     ActorApply,
     CriticApply,
@@ -46,6 +46,7 @@ from mava.types import (
 from mava.utils import make_env as environments
 from mava.utils.checkpointing import Checkpointer
 from mava.utils.config import check_total_timesteps
+from mava.utils.ewma.adv_ewma import normalise_advantages, update_adv_ewma_parameters
 from mava.utils.ewma.rescale_parameters import (
     rescale_adam_lr,
     rescale_adv_beta,
@@ -77,13 +78,6 @@ class EWMAParams(NamedTuple):
     """EWMA params for updating the proximal policy"""
 
     w: jax.Array
-
-
-class AdvEWMAParams(NamedTuple):
-    s0: jax.Array
-    s1: jax.Array
-    s2: jax.Array
-    beta: jax.Array
 
 
 class LearnerState(NamedTuple):
@@ -188,6 +182,18 @@ def get_learner_fn(
             traj_batch, final_val, final_done, config.system.gamma, config.system.gae_lambda
         )
 
+        # Advantage moments over the full iteration batch (all update batches and devices),
+        # so every replica shares the same normalisation statistics.
+        adv_mean = jax.lax.pmean(jnp.mean(advantages), axis_name="batch")
+        adv_mean = jax.lax.pmean(adv_mean, axis_name="device")
+        adv_var = jax.lax.pmean(jnp.mean(jnp.square(advantages - adv_mean)), axis_name="batch")
+        adv_var = jax.lax.pmean(adv_var, axis_name="device")
+        adv_count = advantages.size * config.system.update_batch_size * len(jax.devices())
+
+        # Update the EWMA with this batch first, then normalise with the updated moments.
+        adv_ewma_params = update_adv_ewma_parameters(adv_ewma_params, adv_mean, adv_var, adv_count)
+        advantages = normalise_advantages(adv_ewma_params, advantages)
+
         def _update_epoch(update_state: Tuple, _: Any) -> Tuple:
             """Update the network for a single epoch."""
 
@@ -215,8 +221,6 @@ def get_learner_fn(
 
                     # Calculate actor loss
                     ratio = jnp.exp(log_prob - proximal_log_prob)
-                    # Nomalise advantage at minibatch level
-                    gae = (gae - gae.mean()) / (gae.std() + 1e-8)
                     actor_loss1 = ratio * gae
                     actor_loss2 = (
                         jnp.clip(
@@ -566,6 +570,8 @@ def learner_setup(
         s1=jnp.array(0.0, dtype=jnp.float32),
         s2=jnp.array(0.0, dtype=jnp.float32),
         beta=jnp.array(adv_beta, dtype=jnp.float32),
+        running_mean=jnp.array(0.0, dtype=jnp.float32),
+        running_var=jnp.array(0.0, dtype=jnp.float32),
     )
 
     replicate_learner = (params, opt_states, step_keys, dones, ewma_params, adv_ewma_params)
@@ -592,9 +598,12 @@ def run_experiment(_config: DictConfig) -> float:
     _config.logger.system_name = "ff_ippo_ewma"
     config = copy.deepcopy(_config)
 
-    config.system.new_batch_size = config.arch.num_envs
-
     n_devices = len(jax.devices())
+
+    # num_envs is per (device, update batch), so the global batch spans all of them.
+    config.system.new_batch_size = (
+        n_devices * config.system.update_batch_size * config.arch.num_envs
+    )
 
     # Create the enviroments for train and eval.
     env, eval_env = environments.make(config)
