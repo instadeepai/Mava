@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Learning-rate sweep for FF-IPPO EWMA on SMACv2 5 units with 64 envs (c = 1).
-# All learning rates run concurrently on one GPU, each capped at 19% of GPU memory.
+# Runs one learning rate at a time so each run has the whole GPU to itself.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -11,12 +11,11 @@ SWEEP_NAME="lr_sweep_${NUM_ENVS}envs"
 LOG_DIR="logs/${SWEEP_NAME}"
 mkdir -p "$LOG_DIR"
 
-# Keep preallocation on but give each process a fixed slice so all runs fit on one GPU.
-export XLA_PYTHON_CLIENT_MEM_FRACTION=0.19
-
-pids=()
+failed=0
 for lr in "${LEARNING_RATES[@]}"; do
-    python mava/systems/ppo/anakin/ff_ippo_ewma.py \
+    echo "Running lr=$lr, logging to $LOG_DIR/lr_${lr}.log"
+    # Keep going if one run fails so the remaining learning rates still run.
+    if ! python mava/systems/ppo/anakin/ff_ippo_ewma.py \
         env=smax \
         env.scenario.task_name=smacv2_5_units \
         arch.num_envs=$NUM_ENVS \
@@ -29,13 +28,9 @@ for lr in "${LEARNING_RATES[@]}"; do
         logger.loggers.json.enabled=True \
         logger.loggers.json.path="${SWEEP_NAME}/lr_${lr}" \
         "$@" \
-        > "$LOG_DIR/lr_${lr}.log" 2>&1 &
-    pids+=($!)
-    echo "Started lr=$lr (pid $!), logging to $LOG_DIR/lr_${lr}.log"
-done
-
-failed=0
-for pid in "${pids[@]}"; do
-    wait "$pid" || failed=1
+        > "$LOG_DIR/lr_${lr}.log" 2>&1; then
+        echo "lr=$lr failed, see $LOG_DIR/lr_${lr}.log"
+        failed=1
+    fi
 done
 exit $failed
