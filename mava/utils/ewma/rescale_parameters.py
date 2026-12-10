@@ -45,3 +45,9 @@ def rescale_parameters_with_batch_size_change(
     new_beta_prox = rescale_beta_prox(beta_prox, c)
 
     return (new_adam_learning_rate, new_adam_beta_1, new_adam_beta_2, new_beta_prox, c)
+
+
+def rescale_adv_beta(c: float) -> float:
+    new_adv_beta = (c - 1) / (c + 1)
+
+    return new_adv_beta

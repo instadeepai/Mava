@@ -48,6 +48,7 @@ from mava.utils.checkpointing import Checkpointer
 from mava.utils.config import check_total_timesteps
 from mava.utils.ewma.rescale_parameters import (
     rescale_adam_lr,
+    rescale_adv_beta,
     rescale_parameters_with_batch_size_change,
 )
 from mava.utils.ewma.weights_ewma import proximal_policy_ewma_update
@@ -78,6 +79,13 @@ class EWMAParams(NamedTuple):
     w: jax.Array
 
 
+class AdvEWMAParams(NamedTuple):
+    s0: jax.Array
+    s1: jax.Array
+    s2: jax.Array
+    beta: jax.Array
+
+
 class LearnerState(NamedTuple):
     """State of the learner."""
 
@@ -88,6 +96,7 @@ class LearnerState(NamedTuple):
     timestep: TimeStep
     dones: Done
     ewma_params: EWMAParams
+    adv_ewma_params: AdvEWMAParams
 
 
 def get_learner_fn(
@@ -125,9 +134,16 @@ def get_learner_fn(
             learner_state: LearnerState, _: Any
         ) -> Tuple[LearnerState, Tuple[PPOTransition, Metrics]]:
             """Step the environment."""
-            params, opt_states, key, env_state, prev_timestep, prev_done, ewma_params = (
-                learner_state
-            )
+            (
+                params,
+                opt_states,
+                key,
+                env_state,
+                prev_timestep,
+                prev_done,
+                ewma_params,
+                adv_ewma_params,
+            ) = learner_state
 
             # Select action
             key, policy_key = jax.random.split(key)
@@ -145,7 +161,7 @@ def get_learner_fn(
                 prev_done, action, value, timestep.reward, log_prob, prev_timestep.observation
             )
             learner_state = LearnerState(
-                params, opt_states, key, env_state, timestep, done, ewma_params
+                params, opt_states, key, env_state, timestep, done, ewma_params, adv_ewma_params
             )
             metrics = timestep.extras["episode_metrics"] | timestep.extras["env_metrics"]
             return learner_state, (transition, metrics)
@@ -156,7 +172,16 @@ def get_learner_fn(
         )
 
         # Calculate advantage
-        params, opt_states, key, env_state, final_timestep, final_done, ewma_params = learner_state
+        (
+            params,
+            opt_states,
+            key,
+            env_state,
+            final_timestep,
+            final_done,
+            ewma_params,
+            adv_ewma_params,
+        ) = learner_state
         final_val = critic_apply_fn(params.critic_params, final_timestep.observation)
 
         advantages, targets = calculate_gae(
@@ -168,7 +193,7 @@ def get_learner_fn(
 
             def _update_minibatch(train_state: Tuple, batch_info: Tuple) -> Tuple:
                 """Update the network for a single minibatch."""
-                params, opt_states, key, ewma_params = train_state
+                params, opt_states, key, ewma_params, adv_ewma_params = train_state
                 traj_batch, advantages, targets = batch_info
 
                 def _actor_loss_fn(
@@ -295,9 +320,24 @@ def get_learner_fn(
                     "entropy": entropy,
                     "clip_frac": clip_frac,
                 }
-                return (new_params, new_opt_state, entropy_key, new_ewma_params), loss_info
+                return (
+                    new_params,
+                    new_opt_state,
+                    entropy_key,
+                    new_ewma_params,
+                    adv_ewma_params,
+                ), loss_info
 
-            params, opt_states, traj_batch, advantages, targets, key, ewma_params = update_state
+            (
+                params,
+                opt_states,
+                traj_batch,
+                advantages,
+                targets,
+                key,
+                ewma_params,
+                adv_ewma_params,
+            ) = update_state
             key, shuffle_key, entropy_key = jax.random.split(key, 3)
 
             # Shuffle data and create minibatches
@@ -312,23 +352,54 @@ def get_learner_fn(
             )
 
             # Update minibatches
-            (params, opt_states, entropy_key, ewma_params), loss_info = jax.lax.scan(
-                _update_minibatch, (params, opt_states, entropy_key, ewma_params), minibatches
+            (params, opt_states, entropy_key, ewma_params, adv_ewma_params), loss_info = (
+                jax.lax.scan(
+                    _update_minibatch,
+                    (params, opt_states, entropy_key, ewma_params, adv_ewma_params),
+                    minibatches,
+                )
             )
 
-            update_state = (params, opt_states, traj_batch, advantages, targets, key, ewma_params)
+            update_state = (
+                params,
+                opt_states,
+                traj_batch,
+                advantages,
+                targets,
+                key,
+                ewma_params,
+                adv_ewma_params,
+            )
             return update_state, loss_info
 
-        update_state = (params, opt_states, traj_batch, advantages, targets, key, ewma_params)
+        update_state = (
+            params,
+            opt_states,
+            traj_batch,
+            advantages,
+            targets,
+            key,
+            ewma_params,
+            adv_ewma_params,
+        )
 
         # Update epochs
         update_state, loss_info = jax.lax.scan(
             _update_epoch, update_state, None, config.system.ppo_epochs
         )
 
-        params, opt_states, traj_batch, advantages, targets, key, ewma_params = update_state
+        params, opt_states, traj_batch, advantages, targets, key, ewma_params, adv_ewma_params = (
+            update_state
+        )
         learner_state = LearnerState(
-            params, opt_states, key, env_state, final_timestep, final_done, ewma_params
+            params,
+            opt_states,
+            key,
+            env_state,
+            final_timestep,
+            final_done,
+            ewma_params,
+            adv_ewma_params,
         )
         return learner_state, (episode_metrics, loss_info)
 
@@ -390,11 +461,14 @@ def learner_setup(
 
     new_critic_lr = rescale_adam_lr(config.system.critic_lr, rescale_factor)
 
+    adv_beta = rescale_adv_beta(rescale_factor)
+
     config.system.actor_lr = new_actor_lr
     config.system.critic_lr = new_critic_lr
     config.system.adam_beta_1 = new_adam_beta_1
     config.system.adam_beta_2 = new_adam_beta_2
     config.system.beta_prox = new_beta_prox
+    config.system.adv_beta = adv_beta
 
     # Define network and optimiser.
     actor_torso = hydra.utils.instantiate(config.network.actor_network.pre_torso)
@@ -487,7 +561,14 @@ def learner_setup(
     # w starts at 0 so the first EWMA update sets the proximal policy to the current policy.
     ewma_params = EWMAParams(w=jnp.array(1.0, dtype=jnp.float32))
 
-    replicate_learner = (params, opt_states, step_keys, dones, ewma_params)
+    adv_ewma_params = AdvEWMAParams(
+        s0=jnp.array(0.0, dtype=jnp.float32),
+        s1=jnp.array(0.0, dtype=jnp.float32),
+        s2=jnp.array(0.0, dtype=jnp.float32),
+        beta=jnp.array(adv_beta, dtype=jnp.float32),
+    )
+
+    replicate_learner = (params, opt_states, step_keys, dones, ewma_params, adv_ewma_params)
 
     # Duplicate learner for update_batch_size.
     broadcast = lambda x: jnp.broadcast_to(x, (config.system.update_batch_size, *x.shape))
@@ -497,10 +578,10 @@ def learner_setup(
     replicate_learner = flax.jax_utils.replicate(replicate_learner, devices=jax.devices())
 
     # Initialise learner state.
-    params, opt_states, step_keys, dones, ewma_params = replicate_learner
+    params, opt_states, step_keys, dones, ewma_params, adv_ewma_params = replicate_learner
 
     init_learner_state = LearnerState(
-        params, opt_states, step_keys, env_states, timesteps, dones, ewma_params
+        params, opt_states, step_keys, env_states, timesteps, dones, ewma_params, adv_ewma_params
     )
 
     return learn, actor_network, init_learner_state

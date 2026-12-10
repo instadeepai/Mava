@@ -30,3 +30,6 @@ new_batch_size: ~ # Gets set automatically from arch.num_envs when running.
 # Just optax defaults
 adam_beta_1: 0.9
 adam_beta_2: 0.999
+
+# This is the standard for advantage norm.
+adv_beta: 0
