@@ -473,6 +473,7 @@ def learner_setup(
     config.system.adam_beta_2 = new_adam_beta_2
     config.system.beta_prox = new_beta_prox
     config.system.adv_beta = adv_beta
+    config.system.batch_rescale_factor = rescale_factor
 
     # Define network and optimiser.
     actor_torso = hydra.utils.instantiate(config.network.actor_network.pre_torso)
