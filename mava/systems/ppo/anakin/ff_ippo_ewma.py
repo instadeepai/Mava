@@ -482,23 +482,17 @@ def learner_setup(
     actor_lr = make_learning_rate(config.system.actor_lr, config)
     critic_lr = make_learning_rate(config.system.critic_lr, config)
 
-    actor_optim = optax.chain(
-        optax.clip_by_global_norm(config.system.max_grad_norm),
-        optax.adam(
-            learning_rate=actor_lr,
-            b1=config.system.adam_beta_1,
-            b2=config.system.adam_beta_2,
-            eps=1e-5,
-        ),
+    actor_optim = optax.adam(
+        learning_rate=actor_lr,
+        b1=config.system.adam_beta_1,
+        b2=config.system.adam_beta_2,
+        eps=1e-8,
     )
-    critic_optim = optax.chain(
-        optax.clip_by_global_norm(config.system.max_grad_norm),
-        optax.adam(
-            learning_rate=critic_lr,
-            b1=config.system.adam_beta_1,
-            b2=config.system.adam_beta_2,
-            eps=1e-5,
-        ),
+    critic_optim = optax.adam(
+        learning_rate=critic_lr,
+        b1=config.system.adam_beta_1,
+        b2=config.system.adam_beta_2,
+        eps=1e-8,
     )
 
     # Initialise observation with obs of all agents.
@@ -558,7 +552,6 @@ def learner_setup(
     opt_states = OptStates(actor_opt_state, critic_opt_state)
 
     # Initialise EWMA params as scalar arrays so they can be broadcast and replicated.
-    # w starts at 0 so the first EWMA update sets the proximal policy to the current policy.
     ewma_params = EWMAParams(w=jnp.array(1.0, dtype=jnp.float32))
 
     adv_ewma_params = AdvEWMAParams(
@@ -626,9 +619,12 @@ def run_experiment(_config: DictConfig) -> float:
         config.system.num_updates > config.arch.num_evaluation
     ), "Number of updates per evaluation must be less than total number of updates."
 
+    # Minibatches are drawn from shuffled transitions, so only the total number of
+    # transitions per update needs to split evenly (allows num_envs down to 1).
+    num_transitions = config.system.rollout_length * config.arch.num_envs
     assert (
-        config.arch.num_envs % config.system.num_minibatches == 0
-    ), "Number of envs must be divisibile by number of minibatches."
+        num_transitions % config.system.num_minibatches == 0
+    ), "rollout_length * num_envs must be divisible by number of minibatches."
 
     # Calculate number of updates per evaluation.
     config.system.num_updates_per_eval = config.system.num_updates // config.arch.num_evaluation
