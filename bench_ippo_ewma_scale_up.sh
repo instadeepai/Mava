@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Batch-size invariance benchmark for FF-IPPO EWMA on SMACv2 5 units: scale UP from 1 env.
+# Starts from the learning rate tuned at 1 env (original_batch_size=1) and lets the EWMA rules
+# rescale it as the number of envs, and so the batch size, grows from 1 to 64 (on one GPU).
+# Every run is 9,994,240 env steps (num_envs * num_updates * rollout_length 128) with 122
+# evaluations and the absolute metric. Runs go strictly one at a time, because parallel runs
+# flood the GPU.
+#
+# Each finished run's marl-eval JSON is saved as
+#   results/json/<BENCH_NAME>/<BENCH_NAME>_envs<N>_seed<S>.json
+# A failed run keeps its partial results/json/<BENCH_NAME>/<run name>/metrics.json and its log.
+# A rerun skips runs whose JSON already exists, so it resumes after an interruption; delete a
+# run's JSON to run it again.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+BENCH_NAME="scale_up_from_1env"
+REFERENCE_NUM_ENVS=1
+REFERENCE_LR=2.5e-4  # Best learning rate from the 1-env sweep (lr_sweep_1env).
+NUM_ENVS_LIST=(1 2 4 8 16 32 64)
+SEEDS=(0 1 2)
+# Updates per run for each number of envs, so every run sees the same number of env steps.
+declare -A NUM_UPDATES=([1]=78080 [2]=39040 [4]=19520 [8]=9760 [16]=4880 [32]=2440 [64]=1220)
+
+RESULTS_ROOT="results"
+JSON_DIR="${RESULTS_ROOT}/json/${BENCH_NAME}"
+LOG_DIR="logs/${BENCH_NAME}"
+mkdir -p "$JSON_DIR" "$LOG_DIR"
+
+failed=0
+for seed in "${SEEDS[@]}"; do
+    for num_envs in "${NUM_ENVS_LIST[@]}"; do
+        run_name="${BENCH_NAME}_envs${num_envs}_seed${seed}"
+        json_file="${JSON_DIR}/${run_name}.json"
+        log_file="${LOG_DIR}/${run_name}.log"
+        if [[ -f "$json_file" ]]; then
+            echo "Skipping $run_name: $json_file already exists"
+            continue
+        fi
+
+        echo "Running $run_name, logging to $log_file"
+        # Keep going if one run fails so the remaining runs still happen.
+        if python mava/systems/ppo/anakin/ff_ippo_ewma.py \
+            env=smax \
+            env.scenario.task_name=smacv2_5_units \
+            arch.num_envs=$num_envs \
+            arch.num_evaluation=122 \
+            arch.absolute_metric=True \
+            system.seed=$seed \
+            system.rollout_length=128 \
+            system.update_batch_size=1 \
+            system.total_timesteps=null \
+            system.num_updates=${NUM_UPDATES[$num_envs]} \
+            system.original_batch_size=$REFERENCE_NUM_ENVS \
+            system.adv_norm_reference_batch_size=64 \
+            system.actor_lr=$REFERENCE_LR \
+            system.critic_lr=$REFERENCE_LR \
+            logger.base_exp_path=$RESULTS_ROOT \
+            logger.loggers.json.enabled=True \
+            logger.loggers.json.path="${BENCH_NAME}/${run_name}" \
+            "$@" \
+            > "$log_file" 2>&1; then
+            # The JSON logger always writes metrics.json in its own folder, so give it the run's name.
+            if mv "${JSON_DIR}/${run_name}/metrics.json" "$json_file" && rmdir "${JSON_DIR}/${run_name}"; then
+                echo "Finished $run_name, saved $json_file"
+            else
+                echo "$run_name finished but its JSON couldn't be moved to $json_file"
+                failed=1
+            fi
+        else
+            echo "$run_name failed, see $log_file"
+            failed=1
+        fi
+    done
+done
+exit $failed
