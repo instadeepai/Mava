@@ -19,7 +19,8 @@ BENCH_NAME="scale_up_from_1env"
 REFERENCE_NUM_ENVS=1
 REFERENCE_LR=2.5e-4  # Best learning rate from the 1-env sweep (lr_sweep_1env).
 NUM_ENVS_LIST=(1 2 4 8 16 32 64)
-SEEDS=(0 1 2)
+# Seeds to run, space-separated; set SEEDS (e.g. SEEDS=0) to run a subset.
+read -ra SEEDS <<< "${SEEDS:-0 1 2}"
 # Updates per run for each number of envs, so every run sees the same number of env steps.
 declare -A NUM_UPDATES=([1]=78080 [2]=39040 [4]=19520 [8]=9760 [16]=4880 [32]=2440 [64]=1220)
 
