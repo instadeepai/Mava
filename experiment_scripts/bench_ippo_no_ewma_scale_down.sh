@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Batch-size invariance benchmark for FF-IPPO EWMA on SMACv2 5 units: scale DOWN from 64 envs.
-# Starts from the learning rate tuned at 64 envs (original_batch_size=64) and lets the EWMA rules
-# rescale it as the number of envs, and so the batch size, shrinks from 64 to 1 (on one GPU).
+# No-EWMA ablation of the batch-size invariance benchmark on SMACv2 5 units: scale DOWN from 64
+# envs. Identical to bench_ippo_ewma_scale_down.sh except that the proximal-policy EWMA is turned
+# off (system.use_proximal_ewma=False). The actor loss is then PPO's standard clipped objective
+# against the behaviour policy, which tests whether the decoupled objective is what makes the
+# scaling batch-size invariant. All other invariance rules stay on: starting from the learning
+# rate tuned at 64 envs (original_batch_size=64), the learning rate and Adam betas are rescaled
+# and the advantage-normalisation EWMA keeps its 64-env reference as the number of envs, and so
+# the batch size, shrinks from 64 to 1 (on one GPU). beta_prox is still rescaled and logged, but
+# it has no effect.
 # Every run is 9,994,240 env steps (num_envs * num_updates * rollout_length 128) with 122
 # evaluations and the absolute metric. Runs go strictly one at a time, because parallel runs
 # flood the GPU.
