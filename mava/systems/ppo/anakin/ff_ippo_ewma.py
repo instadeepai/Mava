@@ -214,8 +214,11 @@ def get_learner_fn(
                     actor_policy = actor_apply_fn(actor_params, traj_batch.obs)
                     log_prob = actor_policy.log_prob(traj_batch.action)
 
-                    proximal_policy = actor_apply_fn(proximal_params, traj_batch.obs)
-                    proximal_log_prob = proximal_policy.log_prob(traj_batch.action)
+                    if config.system.use_proximal_ewma:
+                        proximal_policy = actor_apply_fn(proximal_params, traj_batch.obs)
+                        proximal_log_prob = proximal_policy.log_prob(traj_batch.action)
+                    else:
+                        proximal_log_prob = traj_batch.log_prob
 
                     proximal_weight = jnp.exp(proximal_log_prob - traj_batch.log_prob)
 

@@ -38,3 +38,5 @@ adam_beta_2: 0.999
 # that scaling up from a smaller reference run is possible too.
 adv_norm_reference_batch_size: ~
 adv_beta: 0 # Will get overwritten. 0 (current batch only) when new_batch_size equals the reference.
+
+use_proximal_ewma: True # Toggle for using the proximal EWMA to ablate its impact.
