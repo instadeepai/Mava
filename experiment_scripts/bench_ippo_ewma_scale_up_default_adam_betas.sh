@@ -15,7 +15,8 @@
 # run's JSON to run it again.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+# Paths below are relative to the repo root, one level above experiment_scripts/.
+cd "$(dirname "$0")/.."
 
 BENCH_NAME="scale_up_from_1env_default_adam_betas"
 REFERENCE_NUM_ENVS=1

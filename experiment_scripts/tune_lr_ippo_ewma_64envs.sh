@@ -3,7 +3,8 @@
 # Runs one learning rate at a time so each run has the whole GPU to itself.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+# Paths below are relative to the repo root, one level above experiment_scripts/.
+cd "$(dirname "$0")/.."
 
 NUM_ENVS=64
 LEARNING_RATES=(1.25e-4 2.5e-4 5e-4 1e-3 2e-3)

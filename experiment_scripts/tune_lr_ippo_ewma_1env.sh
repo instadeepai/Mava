@@ -5,7 +5,8 @@
 # size matches the 64-env sweep and results can later be scaled up to 64 envs.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+# Paths below are relative to the repo root, one level above experiment_scripts/.
+cd "$(dirname "$0")/.."
 
 NUM_ENVS=1
 LEARNING_RATES=(1.5625e-5 3.125e-5 6.25e-5 1.25e-4 2.5e-4)
