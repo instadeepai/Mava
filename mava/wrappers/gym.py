@@ -343,7 +343,7 @@ class GymToJumanji:
         extras["real_next_obs"] = self._format_observation(  # type: ignore
             info["real_next_obs"],
             info["real_next_action_mask"],
-            info["step_count"],
+            info["real_next_step_count"],
             info["real_next_global_obs"],
         )
 
@@ -389,6 +389,7 @@ def async_multiagent_worker(  # CCR001
                 observation, info = env.reset(**data)
                 info["real_next_obs"] = observation["agents_view"]
                 info["real_next_action_mask"] = info["action_mask"]
+                info["real_next_step_count"] = info["step_count"]
                 info["real_next_global_obs"] = observation.get("global_state", None)
                 if shared_memory:
                     write_to_shared_memory(observation_space, index, observation, shared_memory)
@@ -406,10 +407,12 @@ def async_multiagent_worker(  # CCR001
                 ) = env.step(data)
                 info["real_next_obs"] = observation["agents_view"]
                 info["real_next_action_mask"] = info["action_mask"]
+                info["real_next_step_count"] = info["step_count"]
                 info["real_next_global_obs"] = observation.get("global_state", None)
                 if np.logical_or(terminated, truncated).all():
                     observation, new_info = env.reset()
                     info["action_mask"] = new_info["action_mask"]
+                    info["step_count"] = new_info["step_count"]
 
                 if shared_memory:
                     write_to_shared_memory(observation_space, index, observation, shared_memory)
